@@ -1,31 +1,49 @@
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
+const mysql = require('mysql2/promise');
 const fs = require('fs');
+const path = require('path');
 
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, '../../database/sikkimstay.db');
-const SCHEMA_PATH = path.join(__dirname, '../../database/schema.sql');
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT) || 3306,
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'sikkimstay',
+  waitForConnections: true,
+  connectionLimit: 10,
+  charset: 'utf8mb4',
+});
 
-let db;
+async function initializeDatabase() {
+  const dbName = process.env.DB_NAME || 'sikkimstay';
 
-function getDatabase() {
-  if (!db) {
-    db = new DatabaseSync(DB_PATH);
-    db.exec('PRAGMA journal_mode = WAL');
-    db.exec('PRAGMA foreign_keys = ON');
+  // Create the database if it doesn't exist yet
+  const tempConn = await mysql.createConnection({
+    host: process.env.DB_HOST || 'localhost',
+    port: Number(process.env.DB_PORT) || 3306,
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+  });
+  await tempConn.execute(
+    `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+  );
+  await tempConn.end();
+
+  // Run schema
+  const schema = fs.readFileSync(path.join(__dirname, '../../database/schema.sql'), 'utf8');
+  const statements = schema
+    .split(';')
+    .map(s => s.trim())
+    .filter(s => s.length > 0 && !s.startsWith('--'));
+
+  const conn = await pool.getConnection();
+  try {
+    for (const stmt of statements) {
+      await conn.execute(stmt);
+    }
+    console.log('Database initialized');
+  } finally {
+    conn.release();
   }
-  return db;
 }
 
-function initializeDatabase() {
-  const database = getDatabase();
-  const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
-  // Run each statement individually to handle node:sqlite limitations
-  const statements = schema.split(';').map(s => s.trim()).filter(s => s.length > 0 && !s.startsWith('--'));
-  for (const stmt of statements) {
-    try { database.exec(stmt + ';'); } catch { /* ignore IF NOT EXISTS errors */ }
-  }
-  console.log('Database initialized');
-  return database;
-}
-
-module.exports = { getDatabase, initializeDatabase };
+module.exports = { pool, initializeDatabase };

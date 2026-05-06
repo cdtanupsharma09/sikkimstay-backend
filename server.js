@@ -15,9 +15,7 @@ const contactRoutes = require('./src/routes/contact');
 const errorHandler = require('./src/middleware/errorHandler');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
-
-initializeDatabase();
+const PORT = process.env.PORT || 8080;
 
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || /^http:\/\/localhost:\d+$/.test(origin)),
@@ -42,6 +40,13 @@ app.get('/api/health', (req, res) => {
 
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`SikkimStay server running on http://localhost:${PORT}`);
-});
+initializeDatabase()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`SikkimStay server running on http://localhost:${PORT}`);
+    });
+  })
+  .catch(err => {
+    console.error('Failed to connect to database:', err.message);
+    process.exit(1);
+  });
